@@ -1,30 +1,38 @@
+from fractions import Fraction
 from .exceptions import InconsistentSystemException,DimensionMismatchException
 from .exporter import JSONExporter
 from .parser import EquationParser
+from .enums import SystemType, ConsistencyStatus
 class GaussianSolver:
-    def __init__(self,matrix:list[float|int],variables):
+    def __init__(self,matrix:list[float|int],variables,precision=4):
         self.matrix=matrix
         self.variables=variables
+        self.precision=precision
         self.cols,self.rows=len(self.variables),len(self.matrix)
         self.free_variables=[]
+
+        self.exact=any(
+            isinstance(value,Fraction)
+            for row in self.matrix
+            for value in row)
 
     
     def solve(self)->dict[str,float]:
         self._forward_eliminate()
         #check the type of the system
         type=self._get_system_type()
-        if type=="Underdetermined":
+        if type==SystemType.UNDERDETERMINED:
             raise DimensionMismatchException(f"{self.rows} equations for {len(self.variables)} ({[var for var in self.variables]})")
 
         #check the consistency of the matrix
         consistency=self._check_consistency()
-        if consistency=="No Solution":
+        if consistency==ConsistencyStatus.NO_SOLUTION:
             raise InconsistentSystemException("The system has no solution")
-        if consistency== "Infinitely many solutions":
+        if consistency== ConsistencyStatus.INFINITELY_MANY_SOLUTIONS:
             raise InconsistentSystemException("Infinitely many solutions")
         solution=self._back_substitute()
-        ex=JSONExporter("output.txt")
-        ex.save( dict(zip(self.variables,solution)),self.get_metadata())
+        # ex=JSONExporter("output.txt")
+        # ex.save( dict(zip(self.variables,solution)),self.get_metadata())
         return dict(zip(self.variables,solution))
     def get_metadata(self):
         return {"num_variables": self.cols,
@@ -40,7 +48,9 @@ class GaussianSolver:
         return self.matrix
     
     def _forward_eliminate(self):
-        self.variables=list(self.variables.keys())
+        # self.variables=list(self.variables.keys())
+        if isinstance(self.variables,dict):
+            self.variables=list(self.variables.keys())
         pivot_row=0
         self.pivot_cols=[]
         for pivot_col in range(self.cols):
@@ -62,34 +72,40 @@ class GaussianSolver:
                 factor=self.matrix[i][pivot_col]
                 for k in range(pivot_col,len(self.matrix[i])):
                     self.matrix[i][k]-=factor*self.matrix[pivot_row][k]
-                self.matrix[i][pivot_col] = 0.0
+                self.matrix[i][pivot_col] = Fraction(0) if self.exact else 0.0
             self.pivot_cols.append(pivot_col)
             pivot_row+=1
 
         #Rounding the matrix
-        self.matrix=[
-            [round(num,4)for num in row]
-            for row in self.matrix
-        ]
+        if not self.exact:
+            self.matrix=[
+                [round(num,4)for num in row]
+                for row in self.matrix
+            ]
         return self.matrix
     
     def _back_substitute(self):
-        sol=[0.0]*self.cols
+        sol=[Fraction(0) if self.exact else 0.0 for _ in range(self.cols)]
         for i in range(self.cols-1,-1,-1):
             sol[i]=self.matrix[i][-1]
             for j in range(i+1,self.cols):
                 sol[i]-=sol[j]*self.matrix[i][j]
-        result=[self._clean_float(value) for value in sol]
+        result=[
+            value if self.exact else round(self._clean_float(value),self.precision)
+            for value in sol
+        ]
         return result
 
     def _rank(self,matrix,tolerance=1e-9):
         rank = 0
         for row in matrix:
-            if any(abs(value) >tolerance for value in row):
+            if any(not self._is_zero(value)for value in row):
                 rank += 1
         return rank
     
     def _is_zero(self,value:float)->bool:
+        if self.exact:
+            return value ==0
         return abs(value)<1e-9
 
     def _clean_float(self,value):
@@ -106,32 +122,30 @@ class GaussianSolver:
         rank_aug = self._rank(self.matrix)
 
         if rank_a != rank_aug:
-            return "No Solution"
+            return ConsistencyStatus.NO_SOLUTION
 
-        if rank_a == self.cols:
-            return "Unique Solution"
+        if rank_a ==len(self.variables):
+            return ConsistencyStatus.UNIQUE_SOLUTION
 
-        return "Infinitely many solutions"
+        return ConsistencyStatus.INFINITELY_MANY_SOLUTIONS
 
     def _get_system_type(self):
         if self.rows==self.cols:
-            return "Determined"
+            return SystemType.DETERMINED
         if self.rows<self.cols:
-            return "Underdetermined"
-        return "Overdetermined"
+            return SystemType.UNDERDETERMINED
+        return SystemType.OVERDETERMINED
 
 # Testing
 if __name__=="__main__":
-    matrix=[[10.0, 5.0, 0.0,  5.0],
-            [ 0.0, 4.0, 3.0, 10.0],
-            [ 1.0, 0.0, 6.0, 12.0]]
 
-    variables=['x1','x2','x3']
-    # matrix=[[1,2,5],[2,4,10]]
-    # variables=['x1','x2']
-    Parser=EquationParser("tests/data/test7.txt")
-    Parser.extract_augmented_matrix()
-    matrix,variables=Parser.augmented,Parser.variables
-    # print(matrix)
-    solver=GaussianSolver(matrix,variables)
+    # matrix = [
+    #     [Fraction(2), Fraction(1), Fraction(1)],
+    #     [Fraction(1), Fraction(2), Fraction(1)]
+    # ]
+    matrix=[[2,1,1],[1,2,1]]
+
+    variables = ["x", "y"]
+
+    solver = GaussianSolver(matrix, variables)
     print(solver.solve())

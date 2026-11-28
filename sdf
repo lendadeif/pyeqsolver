@@ -1,5 +1,0 @@
-{
-    "status": "ERROR",
-    "error_type": "FileNotFoundError",
-    "message": "This file is not exist or is not a file"
-}

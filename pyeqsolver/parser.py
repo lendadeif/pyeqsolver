@@ -1,17 +1,17 @@
 import re
-
 from pathlib import Path
+from fractions import Fraction
 from .exceptions import InvalidFileFormatException
-
 
 class EquationParser:
 
-    def __init__(self, file_path: str = r"data\input_equations.txt"):
+    def __init__(self, file_path: str = r"data\input_equations.txt",exact:bool= False):
         self.file_path = file_path
+        self.exact=exact
         self.equations = self.read_file()
         self.variables = self.variables_parser()
         self.parsed = []
-        self.augmented = [[0]*len(self.variables)]*len(self.equations)
+        self.augmented = [[0]*(len(self.variables)+1) for _ in self.equations ]
 
     @property
     def file_path(self):
@@ -24,6 +24,16 @@ class EquationParser:
                 "This file is not exist or is not a file")
         self._file_path = Path(file_path)
 
+    def convert_value(self,value):
+        """
+        helper function to convert value into fraction form when useing --exact
+        """
+        if value in ("","+","-"):
+            value+="1" if value else "1"
+        return Fraction(value)if self.exact else float(value)
+
+
+    
     def read_file(self):
         
         with open(self.file_path, "r") as f:
@@ -73,11 +83,14 @@ class EquationParser:
 
             left_matches = re.findall(pattern, left)
             right_matches = re.findall(pattern, right)
-            left_sum = sum(float(match) if match not in [
-                "", "+", "-"] else float(match+"1") for match in left_matches)
-            right_sum = sum(float(match) if match not in [
-                            "", "+", "-"] else float(match+"1") for match in right_matches)
+            left_sum=sum(
+                (self.convert_value(match) for match in left_matches),start=Fraction(0)if self.exact else 0
+            )
+            right_sum=sum(
+                (self.convert_value(match) for match in right_matches),start=Fraction(0) if self.exact else 0
+            )
             variables[var] = left_sum-right_sum
+            
 
         return variables
 
@@ -86,8 +99,13 @@ class EquationParser:
         pattern = r"(?<![a-zA-Z\d.])[+-]?\d*\.?\d+(?![a-zA-Z\d.])"
         left_matches = re.findall(pattern, left)
         right_matches = re.findall(pattern, right)
-        left_sum = sum(map(float, left_matches))
-        right_sum = sum(map(float, right_matches))
+        left_sum=sum(
+            (self.convert_value(match) for match in left_matches),start=Fraction(0)if self.exact else 0
+        )
+        right_sum=sum(
+            (self.convert_value(match) for match in right_matches),
+            start=Fraction(0) if self.exact else 0
+        )
         
         return right_sum-left_sum
 
@@ -102,13 +120,14 @@ class EquationParser:
     def parse(self):
         self.extract_equation()
         for i, p in enumerate(self.parsed):
-            self.augmented[i] = list(p[0].values())+[p[1]]
+            
+            self.augmented[i]=list(p[0].values())+[p[1]]
         return self.augmented
 
 
 if __name__ == "__main__":
     # eq = EquationParser("pyeqsolver/playground.txt")
-    eq = EquationParser("pyeqsolver/playground.txt")
+    eq = EquationParser("pyeqsolver/playground.txt",exact=True)
 
     # print("Equations:", eq.equations)
     # print(eq.validate_equation("2x+3x"))
