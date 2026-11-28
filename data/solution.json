@@ -1,10 +1,12 @@
 {
     "status": "SUCCESS",
     "system_info": {
-        "num_variables": 1,
-        "num_equations": 1
+        "num_variables": 3,
+        "num_equations": 3
     },
     "solution": {
-        "x": 0.3333
+        "x1": 0.0,
+        "x2": 1.0,
+        "x3": 2.0
     }
 }

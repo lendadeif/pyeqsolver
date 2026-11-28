@@ -3,25 +3,40 @@ from .exceptions import InconsistentSystemException,DimensionMismatchException
 from .exporter import JSONExporter
 from .parser import EquationParser
 from .enums import SystemType, ConsistencyStatus
+from .steps import Step, format_fraction,format_number
+
 class GaussianSolver:
-    def __init__(self,matrix:list[float|int],variables,precision=4):
-        self.matrix=matrix
-        self.variables=variables
-        self.precision=precision
-        self.cols,self.rows=len(self.variables),len(self.matrix)
-        self.free_variables=[]
+    def __init__(
+        self,
+        matrix: list[list[float | int | Fraction]],
+        variables,
+        precision: int = 4,
+        record_steps: bool = False,
+        exact=False
+    ):
+        self.exact = any(
+            isinstance(value, Fraction)
+            for row in matrix
+            for value in row
+        )
 
-        self.exact=any(
-            isinstance(value,Fraction)
-            for row in self.matrix
-            for value in row)
+        if self.exact:
+            self.matrix = [[Fraction(v) for v in row] for row in matrix]
+        else:
+            self.matrix = [list(row) for row in matrix]
 
+        self.variables = variables
+        self.precision = precision
+        self.cols, self.rows = len(self.variables), len(self.matrix)
+        self.free_variables = []
+        self.record_steps = record_steps
+        self.steps: list[Step] = []
     
     def solve(self)->dict[str,float]:
         self._forward_eliminate()
         #check the type of the system
-        type=self._get_system_type()
-        if type==SystemType.UNDERDETERMINED:
+        system_type=self._get_system_type()
+        if system_type==SystemType.UNDERDETERMINED:
             raise DimensionMismatchException(f"{self.rows} equations for {len(self.variables)} ({[var for var in self.variables]})")
 
         #check the consistency of the matrix
@@ -37,7 +52,29 @@ class GaussianSolver:
     def get_metadata(self):
         return {"num_variables": self.cols,
                 "num_equations": self.rows}
-    
+
+    def _record(self,description,pivot=None,target_row=None,swapped_rows=None):
+        if not self.record_steps:
+            return
+        return self.steps.append(
+            Step(matrix=tuple(tuple(row)for row in self.matrix),
+            description=description,
+            pivot=pivot,
+            target_row=target_row,
+            swapped_rows=swapped_rows
+            ))
+
+    def explain(self):
+        lines=[]
+        for number,step in enumerate(self.steps,start=1):
+            lines.append(f"Step {number}: {step.description}")
+            cells = [[format_number(v, self.precision) for v in row] for row in step.matrix]
+            width = max(len(c) for row in cells for c in row)
+            for row in cells:
+                left = "  ".join(c.rjust(width) for c in row[:-1])
+                lines.append(f"  [ {left} | {row[-1].rjust(width)} ]")
+            lines.append("")
+        return "\n".join(lines)
     def _partial_pivoting(self,pivot_row:int,pivot_col:int):
         max_r=pivot_row
         for i in range(pivot_row+1,self.rows):
@@ -45,10 +82,16 @@ class GaussianSolver:
                 max_r=i
         if max_r !=pivot_row:
             self.matrix[pivot_row],self.matrix[max_r]=self.matrix[max_r],self.matrix[pivot_row]
+            self._record(
+                f"Swap R{pivot_row+1} <-> R{max_r+1}",
+                pivot=(pivot_row,pivot_col),
+                swapped_rows=(pivot_row,max_r)
+            )
         return self.matrix
     
     def _forward_eliminate(self):
-        # self.variables=list(self.variables.keys())
+        self.steps=[]
+        self._record("Initial Augmented Matrix")
         if isinstance(self.variables,dict):
             self.variables=list(self.variables.keys())
         pivot_row=0
@@ -67,21 +110,29 @@ class GaussianSolver:
             for j in range(len(self.matrix[pivot_row])):
                 self.matrix[pivot_row][j]/=pivot
 
+            if pivot!=1:
+                self._record(
+                    f"R{pivot_row + 1} -> {format_fraction(1/pivot, self.precision)}*R{pivot_row + 1} ",
+                    pivot=(pivot_row, pivot_col),
+                    target_row=pivot_row,
+                )
+
             #Elimination
             for i in range(pivot_row+1,self.rows):
                 factor=self.matrix[i][pivot_col]
                 for k in range(pivot_col,len(self.matrix[i])):
                     self.matrix[i][k]-=factor*self.matrix[pivot_row][k]
                 self.matrix[i][pivot_col] = Fraction(0) if self.exact else 0.0
+                if not self._is_zero(factor):
+                    self._record(
+                        f"R{i + 1} -> R{i + 1} - ({format_number(factor, self.precision)})*R{pivot_row + 1}",
+                        pivot=(pivot_row, pivot_col),
+                        target_row=i,
+                    )
             self.pivot_cols.append(pivot_col)
             pivot_row+=1
+        self._record("Triangular (row-echelon) form") 
 
-        #Rounding the matrix
-        if not self.exact:
-            self.matrix=[
-                [round(num,4)for num in row]
-                for row in self.matrix
-            ]
         return self.matrix
     
     def _back_substitute(self):
@@ -96,7 +147,7 @@ class GaussianSolver:
         ]
         return result
 
-    def _rank(self,matrix,tolerance=1e-9):
+    def _rank(self,matrix):
         rank = 0
         for row in matrix:
             if any(not self._is_zero(value)for value in row):
@@ -149,3 +200,4 @@ if __name__=="__main__":
 
     solver = GaussianSolver(matrix, variables)
     print(solver.solve())
+    print(solver.explain())

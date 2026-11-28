@@ -2,6 +2,7 @@ import re
 from pathlib import Path
 from fractions import Fraction
 from .exceptions import InvalidFileFormatException
+# from exceptions import InvalidFileFormatException
 
 class EquationParser:
 

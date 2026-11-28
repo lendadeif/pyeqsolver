@@ -1,12 +1,11 @@
 from fractions import Fraction
 import json
 from .enums import ExportStatus
+# from enums import ExportStatus
 class JSONExporter:
     def __init__(self,output_path:str):
         self.output_path=output_path
 
-
-    
     def serialize_number(self,value):
         if isinstance(value,Fraction):
             return str(value)
